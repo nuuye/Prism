@@ -1,0 +1,43 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: prism-backend
+    env_file:
+      - .env
+    environment:
+      # Relie Ollama qui tourne nativement sur le Mac (GPU Metal)
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # Points de montage standard dans le conteneur (prioritaires dans Docker)
+      PRISM_DOCKER_OBSIDIAN_PATH: /mnt/obsidian
+      PRISM_DOCKER_DEV_PATH: /mnt/dev_projects
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
+    volumes:
+      # Persistance locale : knowledge_profile.json, second_brain.db, config.json
+      - ./backend/data:/app/data
+      # Hot-reload du code backend pendant le développement
+      - ./backend/app:/app/app
+      # Sources locales (lues depuis les chemins définis dans .env)
+      - "${OBSIDIAN_VAULT_PATH:-./backend/data}:/mnt/obsidian"
+      - "${DEV_PROJECTS_PATH:-./backend/data}:/mnt/dev_projects:ro"
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: prism-frontend
+    depends_on:
+      - backend
+    environment:
+      VITE_API_TARGET: http://backend:8000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+      - ./frontend/index.html:/app/index.html

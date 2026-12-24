@@ -1,0 +1,107 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-app: #f8f4ec;
+  --bg-sidebar: #f1eae0;
+  --bg-surface: #ffffff;
+  --bg-subtle: #efe8dc;
+  --bg-code: #f5efe6;
+  --border-subtle: #e5dacb;
+  --border-strong: #d3c5b0;
+  --text-primary: #1f1a14;
+  --text-secondary: #5e5449;
+  --text-muted: #8b7e6f;
+  --accent: #d96826;
+  --accent-hover: #c2571a;
+  --accent-soft: #fcece1;
+  --accent-border: #efc5a6;
+  --accent-text: #9d4210;
+  --scroll-thumb: rgba(139, 126, 111, 0.35);
+  --scroll-thumb-hover: rgba(139, 126, 111, 0.6);
+  color-scheme: light;
+}
+
+.dark {
+  --bg-app: #15120f;
+  --bg-sidebar: #1b1714;
+  --bg-surface: #211d19;
+  --bg-subtle: #2a241f;
+  --bg-code: #120f0c;
+  --border-subtle: #332c25;
+  --border-strong: #493f36;
+  --text-primary: #f5efe6;
+  --text-secondary: #c4b8aa;
+  --text-muted: #8e8274;
+  --accent: #ea7a36;
+  --accent-hover: #f28c4b;
+  --accent-soft: rgba(234, 122, 54, 0.15);
+  --accent-border: rgba(234, 122, 54, 0.36);
+  --accent-text: #f7b589;
+  --scroll-thumb: rgba(196, 184, 170, 0.22);
+  --scroll-thumb-hover: rgba(196, 184, 170, 0.42);
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+  }
+
+  /* Curseur pointer systématique sur tous les contrôles cliquables */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href],
+  select:not(:disabled),
+  summary,
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  ::selection {
+    background-color: var(--accent-soft);
+    color: var(--accent-text);
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scroll-thumb-hover);
+  }
+}
+
+@keyframes prism-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tab-in {
+  animation: prism-tab-in 180ms ease-out;
+}

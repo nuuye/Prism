@@ -1,0 +1,181 @@
+{
+  "version": "1.0",
+  "categories": [
+    {
+      "id": "llm_fundamentals",
+      "label": "Fondamentaux LLM",
+      "description": "Fonctionnement interne, paramètres, quantification, fenêtres de contexte et sorties structurées."
+    },
+    {
+      "id": "tool_use_mcp",
+      "label": "Tool Use & MCP",
+      "description": "Appel de fonctions, schémas JSON stricts et Model Context Protocol."
+    },
+    {
+      "id": "agent_harnesses",
+      "label": "Agent Harnesses",
+      "description": "Boucle d'exécution think/act/observe, injection de contexte, gestion d'erreurs et streaming."
+    },
+    {
+      "id": "rag_memory",
+      "label": "RAG & Mémoire",
+      "description": "Chunking, embeddings, recherche hybride BM25+vecteurs, reranking et mémoire d'agent."
+    },
+    {
+      "id": "orchestration_frameworks",
+      "label": "Orchestration & Multi-Agents",
+      "description": "Routage, handoffs, state machines, LangGraph, délégation et patterns multi-agents."
+    },
+    {
+      "id": "evals_observability",
+      "label": "Evals & Observabilité",
+      "description": "Jeux de tests, LLM-as-a-judge, tracing des appels d'outils, latence et non-régression."
+    }
+  ],
+  "concepts": [
+    {
+      "id": "llm_tokens_context",
+      "label": "Tokens & Fenêtre de Contexte",
+      "category": "llm_fundamentals",
+      "difficulty": 1,
+      "prerequisites": [],
+      "summary": "Tokenisation BPE, coût quadratique de l'attention, context rot et gestion du budget de contexte."
+    },
+    {
+      "id": "llm_local_quantization",
+      "label": "Modèles Locaux, Poids & Quantification",
+      "category": "llm_fundamentals",
+      "difficulty": 1,
+      "prerequisites": [],
+      "summary": "Différence entre paramètres/poids et données d'entraînement, formats GGUF (Q4/Q6/Q8/FP16), empreinte RAM et inférence Ollama."
+    },
+    {
+      "id": "llm_structured_outputs",
+      "label": "Sorties Structurées & Contrats JSON",
+      "category": "llm_fundamentals",
+      "difficulty": 1,
+      "prerequisites": ["llm_tokens_context"],
+      "summary": "Génération contrainte par JSON Schema / Pydantic, validation stricte et stratégies de réparation."
+    },
+    {
+      "id": "llm_reasoning_thinking",
+      "label": "Modèles de Raisonnement (Thinking / CoT)",
+      "category": "llm_fundamentals",
+      "difficulty": 2,
+      "prerequisites": ["llm_tokens_context"],
+      "summary": "Test-time compute, bascule think / no_think (Qwen3, Gemini), compromis qualité vs latence et coût."
+    },
+    {
+      "id": "tool_calling_json_schema",
+      "label": "Function / Tool Calling & JSON Schema",
+      "category": "tool_use_mcp",
+      "difficulty": 1,
+      "prerequisites": ["llm_structured_outputs"],
+      "summary": "Déclaration d'outils via JSON Schema, cycle tool_call -> observation et conception de descriptions claires."
+    },
+    {
+      "id": "mcp_protocol",
+      "label": "Model Context Protocol (MCP)",
+      "category": "tool_use_mcp",
+      "difficulty": 2,
+      "prerequisites": ["tool_calling_json_schema"],
+      "summary": "Architecture client/serveur MCP, exposition standardisée d'outils, ressources et prompts (stdio / HTTP)."
+    },
+    {
+      "id": "agent_harness_loop",
+      "label": "Agent Harness & Boucle Think-Act-Observe",
+      "category": "agent_harnesses",
+      "difficulty": 1,
+      "prerequisites": ["tool_calling_json_schema"],
+      "summary": "Boucle d'exécution bornée (max_steps), injection dynamique du système (date, état) et contrôle des permissions."
+    },
+    {
+      "id": "agent_error_recovery",
+      "label": "Gestion d'Erreurs d'Outils & Auto-Correction",
+      "category": "agent_harnesses",
+      "difficulty": 2,
+      "prerequisites": ["agent_harness_loop"],
+      "summary": "Renvoyer des erreurs structurées comme observations, retries bornés, garde-fous et prévention des boucles infinies."
+    },
+    {
+      "id": "agent_streaming_sse",
+      "label": "Streaming SSE & Traces Temps Réel",
+      "category": "agent_harnesses",
+      "difficulty": 2,
+      "prerequisites": ["agent_harness_loop"],
+      "summary": "Diffusion en direct des deltas texte/pensée et des appels d'outils via Server-Sent Events."
+    },
+    {
+      "id": "rag_chunking_embeddings",
+      "label": "Chunking & Embeddings Vectoriels",
+      "category": "rag_memory",
+      "difficulty": 1,
+      "prerequisites": ["llm_tokens_context"],
+      "summary": "Découpage sémantique avec chevauchement, métadonnées de citation (page/source) et recherche par similarité cosinus."
+    },
+    {
+      "id": "rag_hybrid_rrf",
+      "label": "Recherche Hybride (BM25 + Vecteurs + RRF)",
+      "category": "rag_memory",
+      "difficulty": 2,
+      "prerequisites": ["rag_chunking_embeddings"],
+      "summary": "Combiner recherche lexicale exacte (SQLite FTS5) et sémantique (vecteurs) via Reciprocal Rank Fusion."
+    },
+    {
+      "id": "rag_reranking",
+      "label": "Reranking & Grounding des Citations",
+      "category": "rag_memory",
+      "difficulty": 3,
+      "prerequisites": ["rag_hybrid_rrf"],
+      "summary": "Cross-encoders, filtrage de pertinence, citations vérifiables et lutte contre les hallucinations."
+    },
+    {
+      "id": "agent_memory_architectures",
+      "label": "Mémoire d'Agent (Épisodique, Sémantique, Procédurale)",
+      "category": "rag_memory",
+      "difficulty": 2,
+      "prerequisites": ["agent_harness_loop", "rag_chunking_embeddings"],
+      "summary": "Compaction de contexte, profil utilisateur structuré, mémoire long terme et oubli sélectif."
+    },
+    {
+      "id": "multi_agent_routing_handoffs",
+      "label": "Routage, Spécialisation & Handoffs",
+      "category": "orchestration_frameworks",
+      "difficulty": 2,
+      "prerequisites": ["agent_harness_loop"],
+      "summary": "Séparation des responsabilités par AgentSpec, moindres privilèges d'outils et passage de relais entre agents."
+    },
+    {
+      "id": "orchestration_state_machines",
+      "label": "Graphes d'États & Frameworks (LangGraph / LangChain)",
+      "category": "orchestration_frameworks",
+      "difficulty": 2,
+      "prerequisites": ["multi_agent_routing_handoffs"],
+      "summary": "Quand utiliser un harness maison vs un graphe d'états explicite (LangGraph), checkpoints et reprise sur erreur."
+    },
+    {
+      "id": "multi_agent_delegation_patterns",
+      "label": "Patterns de Délégation & Subagents (Hermes / Orchestrator-Worker)",
+      "category": "orchestration_frameworks",
+      "difficulty": 3,
+      "prerequisites": ["multi_agent_routing_handoffs", "agent_memory_architectures"],
+      "summary": "Délégation isolée de contexte, parallélisation de workers, synthèse et contrôle des coûts."
+    },
+    {
+      "id": "evals_datasets_metrics",
+      "label": "Datasets d'Evals & Métriques Déterministes",
+      "category": "evals_observability",
+      "difficulty": 2,
+      "prerequisites": ["agent_harness_loop"],
+      "summary": "Construire des jeux de tests représentatifs, vérifier citations exactes, validité JSON, latence et taux de succès."
+    },
+    {
+      "id": "evals_llm_as_judge",
+      "label": "LLM-as-a-Judge & Tracing d'Agents",
+      "category": "evals_observability",
+      "difficulty": 3,
+      "prerequisites": ["evals_datasets_metrics", "llm_reasoning_thinking"],
+      "summary": "Rubriques d'évaluation automatisées, biais des juges LLM, comparaison A/B de modèles et suivi de régression."
+    }
+  ]
+}

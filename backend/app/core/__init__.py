@@ -1,0 +1,65 @@
+"""Cœur IA de Prism : harness d'agents, providers LLM, registre d'outils et specs."""
+
+from app.core.events import (
+    AgentEvent,
+    AgentRunTrace,
+    DoneEvent,
+    ErrorEvent,
+    LLMChunk,
+    Message,
+    ProfileUpdatedEvent,
+    RunStartEvent,
+    TextDeltaEvent,
+    ThinkingDeltaEvent,
+    ToolCall,
+    ToolCallEvent,
+    ToolResultEvent,
+    ToolTrace,
+    UsageStats,
+    format_sse,
+)
+from app.core.harness import AgentRunner
+from app.core.providers import (
+    GeminiProvider,
+    LLMProvider,
+    OllamaProvider,
+    OpenAICompatibleProvider,
+    ProviderError,
+    ThinkingMode,
+    create_provider,
+)
+from app.core.specs import AGENTS, AgentSpec, get_agent_spec
+from app.core.tools_registry import ToolExecutionResult, ToolRegistry, ToolSchema
+
+__all__ = [
+    "AGENTS",
+    "AgentEvent",
+    "AgentRunTrace",
+    "AgentRunner",
+    "AgentSpec",
+    "DoneEvent",
+    "ErrorEvent",
+    "GeminiProvider",
+    "LLMChunk",
+    "LLMProvider",
+    "Message",
+    "OllamaProvider",
+    "OpenAICompatibleProvider",
+    "ProfileUpdatedEvent",
+    "ProviderError",
+    "RunStartEvent",
+    "TextDeltaEvent",
+    "ThinkingDeltaEvent",
+    "ThinkingMode",
+    "ToolCall",
+    "ToolCallEvent",
+    "ToolExecutionResult",
+    "ToolRegistry",
+    "ToolResultEvent",
+    "ToolSchema",
+    "ToolTrace",
+    "UsageStats",
+    "create_provider",
+    "format_sse",
+    "get_agent_spec",
+]

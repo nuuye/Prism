@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Environment & Secrets
+.env
+.env.local
+
+# Prism runtime data (personal & generated)
+backend/data/knowledge_profile.json
+backend/data/second_brain.db
+backend/data/second_brain.db-shm
+backend/data/second_brain.db-wal
+backend/data/config.json
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# macOS
+.DS_Store

@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/knowledge_profile.json
+data/second_brain.db*
+data/config.json
