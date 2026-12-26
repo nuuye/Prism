@@ -139,3 +139,43 @@ def create_obsidian_draft(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return DraftNoteResponse(saved=True, rel_path=rel_path)
+
+
+@router.delete("/profile/notes")
+def delete_indexed_note(
+    rel_path: str = Query(min_length=1),
+    exclude: bool = Query(default=True),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict[str, int | str | bool]:
+    """Retire une note Obsidian du contexte Prism et l'exclut des futurs scans."""
+    stats = ctx.profile_store.remove_note(rel_path, exclude=exclude)
+    return {"rel_path": rel_path, "excluded": exclude, **stats}
+
+
+@router.post("/profile/notes/restore")
+def restore_excluded_note(
+    rel_path: str = Query(min_length=1),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict[str, str | bool]:
+    """Ré-inclut une note précédemment exclue pour les prochains scans."""
+    restored = ctx.profile_store.restore_excluded_note(rel_path)
+    return {"rel_path": rel_path, "restored": restored}
+
+
+@router.delete("/profile/projects/{path_name}")
+def delete_scanned_project(
+    path_name: str,
+    exclude: bool = Query(default=True),
+    ctx: AppContext = Depends(get_ctx),
+) -> dict[str, bool | str]:
+    """Retire un projet Dev du contexte Prism et l'ajoute aux exclusions si demandé."""
+    removed = ctx.profile_store.remove_dev_project(path_name)
+    if exclude:
+        current = ctx.settings.dev_projects_exclude_list()
+        if path_name.lower() not in {c.lower() for c in current}:
+            current.append(path_name)
+            ctx.settings.dev_projects_exclude = ",".join(current)
+            ctx.save_runtime_config(
+                {"dev_projects_exclude": ctx.settings.dev_projects_exclude}
+            )
+    return {"path_name": path_name, "removed": removed, "excluded": exclude}

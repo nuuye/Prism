@@ -63,6 +63,9 @@ class ObsidianSearchHit(BaseModel):
     score: float
     snippet: str
     tags: list[str] = Field(default_factory=list)
+    matched_terms: list[str] = Field(default_factory=list)
+    missing_terms: list[str] = Field(default_factory=list)
+    project_scope: str | None = None
 
 
 class ChangedNotesReport(BaseModel):
@@ -284,28 +287,49 @@ class ObsidianConnector:
             headings_l = " ".join(note.headings).lower()
             content_l = note.content.lower()
 
+            matched_terms: list[str] = []
+            missing_terms: list[str] = []
             for term in terms:
+                term_score = 0.0
                 if term in title_l:
-                    score += 5.0
+                    term_score += 5.0
                 if term in path_l:
-                    score += 3.0
+                    term_score += 3.0
                 if term in tags_l:
-                    score += 4.0
+                    term_score += 4.0
                 if term in headings_l:
-                    score += 2.5
+                    term_score += 2.5
                 occurrences = content_l.count(term)
                 if occurrences:
-                    score += min(occurrences, 5) * 1.0
+                    term_score += min(occurrences, 5) * 1.0
+                if term_score > 0:
+                    matched_terms.append(term)
+                    score += term_score
+                else:
+                    missing_terms.append(term)
 
             if score > 0:
+                # Pondérer par la proportion de termes couverts pour éviter qu'un seul mot
+                # générique ('architecture', 'backend') ne noie les résultats pertinents.
+                coverage = len(matched_terms) / len(terms)
+                weighted_score = score * (0.35 + 0.65 * coverage)
+                parts = Path(note.rel_path).parts
+                project_scope = (
+                    parts[1]
+                    if len(parts) >= 3 and parts[0].lower() in ("projects", "projets")
+                    else None
+                )
                 hits.append(
                     ObsidianSearchHit(
                         rel_path=note.rel_path,
                         title=note.title,
                         category=note.category,
-                        score=round(score, 2),
+                        score=round(weighted_score, 2),
                         snippet=_extract_snippet(note.content, terms),
                         tags=note.tags[:8],
+                        matched_terms=matched_terms,
+                        missing_terms=missing_terms,
+                        project_scope=project_scope,
                     )
                 )
 

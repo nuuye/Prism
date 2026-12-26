@@ -221,3 +221,66 @@ def test_mentor_chat_sse_stream_persists_conversation_and_traces(tmp_path: Path)
     assert traces[0]["agent_id"] == "mentor"
     assert traces[0]["tool_traces"][0]["tool_name"] == "search_obsidian_notes"
     assert traces[0]["usage"]["total_tokens"] == 100
+
+
+def test_mentor_render_diagram_emits_sse_and_persists_attachment(tmp_path: Path) -> None:
+    mock_provider = MockLLMProvider(
+        turns=[
+            [
+                LLMChunk(
+                    kind="tool_call",
+                    tool_call=ToolCall(
+                        id="c_diag",
+                        name="render_diagram",
+                        arguments={
+                            "diagram_type": "flow",
+                            "title": "Boucle Agent Harness",
+                            "direction": "LR",
+                            "nodes": [
+                                {
+                                    "id": "prompt",
+                                    "label": "Prompt + Contexte",
+                                    "detail": "Injecte CURRENT_DATE et le profil.",
+                                    "tone": "info",
+                                },
+                                {
+                                    "id": "llm",
+                                    "label": "LLM",
+                                    "detail": "Décide d'appeler un outil ou de répondre.",
+                                    "tone": "accent",
+                                },
+                            ],
+                            "edges": [
+                                {"source": "prompt", "target": "llm", "label": "messages"}
+                            ],
+                        },
+                    ),
+                )
+            ],
+            [LLMChunk(kind="text", delta="Voici le schéma interactif de la boucle.")],
+        ],
+        provider_name="gemini",
+        model="gemini-3.5-flash-lite",
+        is_local=False,
+    )
+    client, _ = _build_test_client(tmp_path, mock_provider=mock_provider)
+
+    resp = client.post(
+        "/api/agents/mentor/chat",
+        json={"message": "Fais-moi un schéma de l'Agent Harness"},
+    )
+    assert resp.status_code == 200
+    conv_id = resp.headers["x-conversation-id"]
+
+    events = _parse_sse(resp.text)
+    diagram_events = [data for name, data in events if name == "diagram"]
+    assert len(diagram_events) == 1
+    assert diagram_events[0]["diagram"]["title"] == "Boucle Agent Harness"
+    assert len(diagram_events[0]["diagram"]["nodes"]) == 2
+
+    # Vérifie que le schéma est bien persisté dans SQLite pour les rechargements
+    hist = client.get(f"/api/conversations/{conv_id}/messages").json()
+    assistant_msg = hist["messages"][1]
+    assert len(assistant_msg["attachments"]) == 1
+    assert assistant_msg["attachments"][0]["type"] == "diagram"
+    assert assistant_msg["attachments"][0]["diagram"]["title"] == "Boucle Agent Harness"

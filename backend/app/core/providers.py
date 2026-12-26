@@ -216,6 +216,7 @@ class OpenAICompatibleProvider(LLMProvider):
 
         # Accumulation des appels d'outils fragmentés par index en streaming SSE
         pending_calls: dict[int, dict[str, str]] = {}
+        think_splitter = _ThinkTagStreamSplitter()
         url = f"{self.base_url}/chat/completions"
 
         try:
@@ -261,7 +262,8 @@ class OpenAICompatibleProvider(LLMProvider):
 
                         content = delta.get("content")
                         if content:
-                            yield LLMChunk(kind="text", delta=content)
+                            for kind, piece in think_splitter.feed(content):
+                                yield LLMChunk(kind=kind, delta=piece)
 
                         for tc_delta in delta.get("tool_calls") or []:
                             idx = int(tc_delta.get("index", 0))
@@ -278,6 +280,9 @@ class OpenAICompatibleProvider(LLMProvider):
                                 entry["arguments"] += fn["arguments"]
         except httpx.HTTPError as exc:
             raise ProviderError(f"Erreur réseau {self.provider_name}: {exc}") from exc
+
+        for kind, piece in think_splitter.flush():
+            yield LLMChunk(kind=kind, delta=piece)
 
         # Une fois le stream terminé, on émet les appels d'outils reconstitués dans l'ordre
         for idx in sorted(pending_calls.keys()):
@@ -508,6 +513,58 @@ def create_provider(
         )
 
     raise ValueError(f"Provider inconnu : {provider_name}")
+
+
+class _ThinkTagStreamSplitter:
+    """Sépare proprement les balises `<think>...</think>` émises dans `content` en streaming.
+
+    Certains modèles OpenRouter / Groq / Ollama incluent leur raisonnement dans
+    `<think>...</think>` au lieu du champ `reasoning`. Ce parseur incrémental
+    route automatiquement ce bloc vers `kind="thinking"` (Agent Inspector).
+    """
+
+    OPEN_TAG = "<think>"
+    CLOSE_TAG = "</think>"
+
+    def __init__(self) -> None:
+        self._in_think = False
+        self._buf = ""
+
+    def feed(self, text: str) -> list[tuple[Literal["thinking", "text"], str]]:
+        self._buf += text
+        out: list[tuple[Literal["thinking", "text"], str]] = []
+
+        while self._buf:
+            tag = self.CLOSE_TAG if self._in_think else self.OPEN_TAG
+            idx = self._buf.find(tag)
+            if idx != -1:
+                if idx > 0:
+                    out.append(("thinking" if self._in_think else "text", self._buf[:idx]))
+                self._buf = self._buf[idx + len(tag) :]
+                self._in_think = not self._in_think
+                continue
+
+            # Garder un petit suffixe si la fin du buffer pourrait être un début de balise
+            keep = 0
+            for k in range(min(len(tag) - 1, len(self._buf)), 0, -1):
+                if self._buf.endswith(tag[:k]):
+                    keep = k
+                    break
+            emit_len = len(self._buf) - keep
+            if emit_len > 0:
+                out.append(("thinking" if self._in_think else "text", self._buf[:emit_len]))
+                self._buf = self._buf[emit_len:]
+            break
+
+        return out
+
+    def flush(self) -> list[tuple[Literal["thinking", "text"], str]]:
+        if not self._buf:
+            return []
+        kind: Literal["thinking", "text"] = "thinking" if self._in_think else "text"
+        rest = self._buf
+        self._buf = ""
+        return [(kind, rest)]
 
 
 def _safe_json_loads(raw: str, *, wrap_raw: bool = False) -> dict[str, Any]:

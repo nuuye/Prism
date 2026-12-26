@@ -70,6 +70,62 @@ export interface ProfileUpdatedEvent {
   changed_concepts: string[];
 }
 
+export type DiagramTone = "neutral" | "accent" | "info" | "success" | "warning";
+
+export interface DiagramNodeSpec {
+  id: string;
+  label: string;
+  subtitle?: string;
+  detail?: string;
+  tone?: DiagramTone;
+}
+
+export interface DiagramEdgeSpec {
+  source: string;
+  target: string;
+  label?: string;
+  animated?: boolean;
+}
+
+export interface DiagramStepSpec {
+  title: string;
+  summary: string;
+  detail?: string;
+  badge?: string;
+  tone?: DiagramTone;
+}
+
+export interface ComparisonColumnSpec {
+  title: string;
+  badge?: string;
+  tone?: DiagramTone;
+  points: string[];
+  footer?: string;
+}
+
+export interface DiagramSpec {
+  diagram_type: "flow" | "steps" | "comparison";
+  title: string;
+  subtitle?: string;
+  direction?: "LR" | "TB";
+  nodes?: DiagramNodeSpec[];
+  edges?: DiagramEdgeSpec[];
+  steps?: DiagramStepSpec[];
+  columns?: ComparisonColumnSpec[];
+}
+
+export interface DiagramEvent {
+  type: "diagram";
+  step: number;
+  call_id: string;
+  diagram: DiagramSpec;
+}
+
+export interface MessageAttachment {
+  type: "diagram";
+  diagram: DiagramSpec;
+}
+
 export interface ErrorEvent {
   type: "error";
   code: string;
@@ -94,6 +150,7 @@ export type AgentEvent =
   | ToolCallEvent
   | ToolResultEvent
   | ProfileUpdatedEvent
+  | DiagramEvent
   | ErrorEvent
   | DoneEvent;
 
@@ -186,6 +243,7 @@ export interface ChatMessage {
   created_at?: string;
   streaming?: boolean;
   error?: string;
+  diagrams?: DiagramSpec[];
 }
 
 // ---------------------------------------------------------------------------
@@ -245,12 +303,36 @@ export interface DevProjectSummary {
   last_scanned_at: string;
 }
 
+export interface VaultNoteIndexEntry {
+  sha256: string;
+  last_indexed_at: string;
+  title: string;
+  category: string;
+  tags: string[];
+  wikilinks: string[];
+  extracted_concepts: string[];
+}
+
+export interface ConceptProfile {
+  label: string;
+  category: string;
+  status: ConceptStatus;
+  has_obsidian_notes: boolean;
+  obsidian_sources: string[];
+  understanding_score: number;
+  last_tested_at: string | null;
+  test_count: number;
+  identified_gaps: string[];
+  key_takeaways: string[];
+}
+
 export interface KnowledgeProfile {
   version: string;
   updated_at: string;
-  vault_index: Record<string, unknown>;
-  concepts: Record<string, unknown>;
+  vault_index: Record<string, VaultNoteIndexEntry>;
+  concepts: Record<string, ConceptProfile>;
   dev_projects: Record<string, DevProjectSummary>;
+  excluded_notes?: string[];
 }
 
 export interface ScanProgressEvent {

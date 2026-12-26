@@ -105,3 +105,12 @@
 .animate-tab-in {
   animation: prism-tab-in 180ms ease-out;
 }
+
+/* Harmonisation complète de React Flow avec la palette Prism (Clair & Night Mode) */
+.react-flow {
+  background-color: var(--bg-app) !important;
+}
+.react-flow__renderer,
+.react-flow__pane {
+  background-color: transparent !important;
+}

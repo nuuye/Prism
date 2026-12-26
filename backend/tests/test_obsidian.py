@@ -212,3 +212,43 @@ def test_obsidian_skips_unreadable_icloud_files_without_crashing(
         "Python/python-self.md",
     ]
     assert report.skipped_unreadable == ["Frontend/hooks.md"]
+
+
+def test_obsidian_search_reports_project_scope_and_missing_terms(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    (vault / "Projects" / "Note Manager (Agent)").mkdir(parents=True)
+    (vault / "Projects" / "Note Manager (Agent)" / "Road map.md").write_text(
+        "# Road map\nAgent de gestion de notes Markdown avec Change Planner.\n",
+        encoding="utf-8",
+    )
+
+    conn = ObsidianConnector(vault)
+    hits = conn.search_notes("agent harness Prism")
+    assert len(hits) == 1
+    hit = hits[0]
+    assert hit.project_scope == "Note Manager (Agent)"
+    assert "agent" in hit.matched_terms
+    assert "prism" in hit.missing_terms
+    assert "harness" in hit.missing_terms
+
+
+def test_dev_projects_read_project_doc_targets_section_and_blocks_secrets(tmp_path: Path) -> None:
+    dev_root = tmp_path / "dev"
+    prism = dev_root / "Prism"
+    prism.mkdir(parents=True)
+    (prism / ".env").write_text("SECRET=should-never-be-read\n", encoding="utf-8")
+    (prism / "plan.md").write_text(
+        "# Prism\n\n## Intro\nPrésentation.\n\n## Agent Harness\nAgentRunner exécute la boucle Think -> Tool -> Observe.\n",
+        encoding="utf-8",
+    )
+
+    scanner = DevProjectsScanner(dev_root)
+    doc = scanner.read_project_doc("Prism", section_query="harness")
+    assert doc["found"] is True
+    assert doc["doc_path"] == "plan.md"
+    assert "AgentRunner" in str(doc["content"])
+
+    with pytest.raises(PermissionError):
+        scanner.read_project_doc("Prism", rel_path=".env")
+    with pytest.raises(PermissionError):
+        scanner.read_project_doc("Prism", rel_path="../secret.md")

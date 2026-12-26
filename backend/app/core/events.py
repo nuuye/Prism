@@ -117,6 +117,15 @@ class ProfileUpdatedEvent(BaseModel):
     changed_concepts: list[str] = Field(default_factory=list)
 
 
+class DiagramEvent(BaseModel):
+    """Schéma visuel structuré émis par l'outil `render_diagram` pour rendu React."""
+
+    type: Literal["diagram"] = "diagram"
+    step: int
+    call_id: str
+    diagram: dict[str, Any]
+
+
 class ErrorEvent(BaseModel):
     type: Literal["error"] = "error"
     code: str
@@ -142,6 +151,7 @@ AgentEvent = Annotated[
         ToolCallEvent,
         ToolResultEvent,
         ProfileUpdatedEvent,
+        DiagramEvent,
         ErrorEvent,
         DoneEvent,
     ],

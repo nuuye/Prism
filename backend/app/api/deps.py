@@ -20,6 +20,7 @@ from app.memory.db import Database
 from app.memory.profile_store import ProfileStore
 from app.memory.taxonomy import Taxonomy, load_taxonomy
 from app.tools.obsidian_tools import register_obsidian_and_profile_tools
+from app.tools.visual_tools import register_visual_tools
 from app.tools.web_tools import register_mentor_extra_tools
 
 ProviderFactory = Callable[[ProviderName, str, Settings], LLMProvider]
@@ -76,6 +77,19 @@ class AppContext:
         except FileNotFoundError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    def get_dev_projects_scanner(self) -> DevProjectsScanner | None:
+        """Retourne un `DevProjectsScanner` si configuré et accessible, sinon `None`."""
+        dev_path = self.settings.effective_dev_projects_path()
+        if not dev_path:
+            return None
+        try:
+            return DevProjectsScanner(
+                dev_path,
+                exclude_names=self.settings.dev_projects_exclude_list(),
+            )
+        except (ValueError, FileNotFoundError):
+            return None
+
     def require_dev_projects_scanner(self) -> DevProjectsScanner:
         dev_path = self.settings.effective_dev_projects_path()
         if not dev_path:
@@ -99,8 +113,10 @@ class AppContext:
             profile_store=self.profile_store,
             taxonomy=self.taxonomy,
             obsidian=self.get_obsidian_connector(),
+            dev_scanner=self.get_dev_projects_scanner(),
         )
         register_mentor_extra_tools(registry)
+        register_visual_tools(registry)
         return registry
 
     def resolve_provider(

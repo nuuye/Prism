@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { MarkdownMessage } from "../components/MarkdownMessage";
+import { VisualDiagramCard } from "../components/VisualDiagramCard";
 import { useAgentStream } from "../hooks/useAgentStream";
 import { api } from "../lib/api";
 import type { ConversationSummary, LiveInspectorRun } from "../types/prism";
@@ -36,8 +37,8 @@ interface MentorPageProps {
 
 const STARTER_PROMPTS = [
   "Fais un bilan de mon profil et propose-moi ma prochaine étape IA.",
-  "Qu'est-ce que j'ai noté sur Ollama et y a-t-il des nuances à affiner ?",
-  "Explique-moi le Model Context Protocol (MCP) par rapport à mes projets.",
+  "Explique-moi avec un schéma comment fonctionne l'Agent Harness de Prism.",
+  "Compare visuellement les quantifications Q4, Q6 et FP16 sur Ollama.",
 ];
 
 const HISTORY_STORAGE_KEY = "prism-mentor-history-open";
@@ -409,6 +410,17 @@ export function MentorPage({
                       <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
                     ) : (
                       <>
+                        {msg.diagrams && msg.diagrams.length > 0 && (
+                          <div className="space-y-3 mb-2">
+                            {msg.diagrams.map((diagram, dIdx) => (
+                              <VisualDiagramCard
+                                key={`${msg.id}_diag_${dIdx}`}
+                                diagram={diagram}
+                              />
+                            ))}
+                          </div>
+                        )}
+
                         {msg.content ? (
                           <MarkdownMessage content={msg.content} />
                         ) : msg.streaming ? (

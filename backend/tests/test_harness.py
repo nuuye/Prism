@@ -461,3 +461,104 @@ async def test_transient_503_retries_step_automatically() -> None:
     assert done.stopped_reason == "completed"
     assert done.final_text == "Réponse après retry 503 !"
     assert len(flaky_provider.received_calls) == 2
+
+
+async def test_transient_429_tpm_retries_automatically() -> None:
+    registry = ToolRegistry()
+    runner = AgentRunner(
+        registry,
+        clock=_fixed_clock,
+        transient_retry_delays=(0.01, 0.01),
+    )
+    spec = AgentSpec(
+        id="mentor",
+        display_name="Mentor",
+        description="Test",
+        system_prompt="Test",
+    )
+    flaky_provider = MockLLMProvider(
+        turns=[
+            ProviderError("groq HTTP 429: rate_limit_exceeded. Please try again in 7.005s."),
+            [LLMChunk(kind="text", delta="Réponse après pause TPM Groq !")],
+        ]
+    )
+
+    done, events = await runner.run_and_collect(spec, flaky_provider, "Question")
+    assert done.stopped_reason == "completed"
+    assert done.final_text == "Réponse après pause TPM Groq !"
+    assert len(flaky_provider.received_calls) == 2
+    assert any(
+        isinstance(e, ThinkingDeltaEvent) and "reprise automatique" in e.delta
+        for e in events
+    )
+
+
+def test_think_tag_stream_splitter_routes_inline_think_to_thinking() -> None:
+    from app.core.providers import _ThinkTagStreamSplitter
+
+    splitter = _ThinkTagStreamSplitter()
+    chunks = ["<thi", "nk>réflexion ", "interne</th", "ink>Bonjour Prism !"]
+    thinking_parts: list[str] = []
+    text_parts: list[str] = []
+
+    for c in chunks:
+        for kind, piece in splitter.feed(c):
+            (thinking_parts if kind == "thinking" else text_parts).append(piece)
+    for kind, piece in splitter.flush():
+        (thinking_parts if kind == "thinking" else text_parts).append(piece)
+
+    assert "".join(thinking_parts) == "réflexion interne"
+    assert "".join(text_parts) == "Bonjour Prism !"
+
+
+async def test_duplicate_tool_call_is_short_circuited_and_final_step_disables_tools() -> None:
+    registry = ToolRegistry()
+    executions = 0
+
+    @registry.tool()
+    def read_doc(path: str) -> str:
+        """Lit un document."""
+        nonlocal executions
+        executions += 1
+        return f"Contenu de {path}"
+
+    runner = AgentRunner(registry, clock=_fixed_clock)
+    spec = AgentSpec(
+        id="mentor",
+        display_name="Mentor",
+        description="Test",
+        system_prompt="Test",
+        allowed_tools=["read_doc"],
+        max_steps=3,
+    )
+    provider = MockLLMProvider(
+        turns=[
+            # Étape 1 : appel normal
+            [
+                LLMChunk(
+                    kind="tool_call",
+                    tool_call=ToolCall(id="c1", name="read_doc", arguments={"path": "a.md"}),
+                )
+            ],
+            # Étape 2 : appel exactement identique -> court-circuité sans ré-exécution
+            [
+                LLMChunk(
+                    kind="tool_call",
+                    tool_call=ToolCall(id="c2", name="read_doc", arguments={"path": "a.md"}),
+                )
+            ],
+            # Étape 3 (dernière étape) : tools=None -> synthèse forcée
+            [LLMChunk(kind="text", delta="Synthèse finale propre.")],
+        ]
+    )
+
+    done, events = await runner.run_and_collect(spec, provider, "Résume a.md")
+
+    assert done.stopped_reason == "completed"
+    assert done.final_text == "Synthèse finale propre."
+    assert executions == 1
+    assert provider.received_calls[0]["tools"]
+    assert provider.received_calls[2]["tools"] == []
+    tool_results = [e for e in events if isinstance(e, ToolResultEvent)]
+    assert len(tool_results) == 2
+    assert "already_called" in tool_results[1].preview

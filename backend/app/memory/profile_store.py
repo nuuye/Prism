@@ -77,6 +77,7 @@ class KnowledgeProfile(BaseModel):
     vault_index: dict[str, VaultNoteIndexEntry] = Field(default_factory=dict)
     concepts: dict[str, ConceptProfile] = Field(default_factory=dict)
     dev_projects: dict[str, DevProjectSummary] = Field(default_factory=dict)
+    excluded_notes: list[str] = Field(default_factory=list)
 
 
 def compute_effective_status(
@@ -288,9 +289,61 @@ class ProfileStore:
         self.save(profile)
         return profile.dev_projects
 
-    def to_compact_prompt_summary(self, *, max_concepts: int = 30) -> str:
-        """Produit un résumé compact à injecter dans le system prompt du Mentor/Interviewer."""
+    def remove_note(self, rel_path: str, *, exclude: bool = True) -> dict[str, int]:
+        """Retire une note de l'index, nettoie ses concepts orphelins et l'exclut des futurs scans."""
         profile = self.load()
+        removed_note = 1 if profile.vault_index.pop(rel_path, None) is not None else 0
+
+        removed_concepts = 0
+        for cid in list(profile.concepts.keys()):
+            concept = profile.concepts[cid]
+            if rel_path in concept.obsidian_sources:
+                remaining_sources = [s for s in concept.obsidian_sources if s != rel_path]
+                if not remaining_sources and concept.test_count == 0:
+                    del profile.concepts[cid]
+                    removed_concepts += 1
+                else:
+                    concept.obsidian_sources = remaining_sources
+                    concept.has_obsidian_notes = bool(remaining_sources)
+
+        if exclude and rel_path not in profile.excluded_notes:
+            profile.excluded_notes = _dedupe_preserve_order(
+                profile.excluded_notes + [rel_path]
+            )
+
+        self.save(profile)
+        return {"removed_note": removed_note, "removed_concepts": removed_concepts}
+
+    def restore_excluded_note(self, rel_path: str) -> bool:
+        """Retire une note de `excluded_notes` pour qu'elle soit reprise au prochain scan."""
+        profile = self.load()
+        if rel_path not in profile.excluded_notes:
+            return False
+        profile.excluded_notes = [p for p in profile.excluded_notes if p != rel_path]
+        self.save(profile)
+        return True
+
+    def remove_dev_project(self, path_name: str) -> bool:
+        """Retire un projet Dev de `knowledge_profile.json`."""
+        profile = self.load()
+        removed = profile.dev_projects.pop(path_name, None) is not None
+        if removed:
+            self.save(profile)
+        return removed
+
+    def to_compact_prompt_summary(self, *, max_concepts: int = 20) -> str:
+        """Produit un résumé compact et priorisé à injecter dans le system prompt."""
+        profile = self.load()
+        ai_categories = {
+            "llm_fundamentals",
+            "tool_use_mcp",
+            "agent_harnesses",
+            "rag_memory",
+            "orchestration_frameworks",
+            "evals_observability",
+            "ia",
+            "ai",
+        }
         lines: list[str] = [
             f"Notes Obsidian indexées : {len(profile.vault_index)}",
             f"Concepts suivis : {len(profile.concepts)}",
@@ -298,17 +351,39 @@ class ProfileStore:
         ]
 
         if profile.concepts:
-            lines.append("\nConcepts connus / en cours :")
-            for cid, concept in list(profile.concepts.items())[:max_concepts]:
+            cat_counts: dict[str, int] = {}
+            for concept in profile.concepts.values():
+                key = concept.category.lower()
+                cat_counts[key] = cat_counts.get(key, 0) + 1
+            top_cats = ", ".join(
+                f"{k} ({v})"
+                for k, v in sorted(cat_counts.items(), key=lambda kv: -kv[1])[:10]
+            )
+            lines.append(f"Domaines couverts dans le vault : {top_cats}")
+
+            prioritized = sorted(
+                profile.concepts.items(),
+                key=lambda kv: (
+                    0 if kv[1].category.lower() in ai_categories else 1,
+                    -kv[1].test_count,
+                    kv[0],
+                ),
+            )
+            lines.append("\nConcepts prioritaires (IA & testés) :")
+            for cid, concept in prioritized[:max_concepts]:
                 status = compute_effective_status(concept)
-                gaps_hint = f" | lacunes: {', '.join(concept.identified_gaps[:2])}" if concept.identified_gaps else ""
+                gaps_hint = (
+                    f" | lacunes: {', '.join(concept.identified_gaps[:2])}"
+                    if concept.identified_gaps
+                    else ""
+                )
                 lines.append(
                     f"- {cid} ({concept.label}) : status={status}, "
                     f"score={concept.understanding_score}/5{gaps_hint}"
                 )
 
         if profile.dev_projects:
-            lines.append("\nProjets dev récents / actifs :")
+            lines.append("\nProjets dev scannés :")
             for proj in list(profile.dev_projects.values())[:12]:
                 stack_str = ", ".join(proj.stack) if proj.stack else "inconnu"
                 lines.append(f"- {proj.name} [{stack_str}]")

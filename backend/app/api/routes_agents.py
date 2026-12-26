@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import AppContext, get_ctx
 from app.config import ProviderName
-from app.core.events import DoneEvent, format_sse
+from app.core.events import DiagramEvent, DoneEvent, format_sse
 from app.core.harness import AgentRunner
 from app.core.specs import AGENTS, get_agent_spec
 
@@ -137,6 +137,7 @@ async def chat_with_agent(
         extra_context = ctx.profile_store.to_compact_prompt_summary()
 
     async def event_stream() -> AsyncIterator[str]:
+        emitted_diagrams: list[dict[str, Any]] = []
         async for event in runner.run(
             spec,
             provider,
@@ -144,8 +145,15 @@ async def chat_with_agent(
             history=history,
             extra_context=extra_context,
         ):
-            if isinstance(event, DoneEvent) and event.final_text:
-                ctx.db.append_message(conv.id, "assistant", event.final_text)
+            if isinstance(event, DiagramEvent):
+                emitted_diagrams.append({"type": "diagram", "diagram": event.diagram})
+            elif isinstance(event, DoneEvent) and (event.final_text or emitted_diagrams):
+                ctx.db.append_message(
+                    conv.id,
+                    "assistant",
+                    event.final_text,
+                    attachments=emitted_diagrams,
+                )
             yield format_sse(event)
 
     return StreamingResponse(

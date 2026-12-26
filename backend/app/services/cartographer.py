@@ -140,13 +140,16 @@ def _build_batch_prompt(batch: list[ObsidianNoteMeta]) -> str:
 def _filter_changed_notes(
     changed: list[ObsidianNoteMeta],
     folder_filter: str | None,
+    excluded_notes: list[str] | None = None,
 ) -> list[ObsidianNoteMeta]:
+    excluded_set = set(excluded_notes or [])
+    filtered = [n for n in changed if n.rel_path not in excluded_set]
     if not folder_filter or not folder_filter.strip():
-        return changed
+        return filtered
     prefix = folder_filter.strip().strip("/").lower()
     return [
         n
-        for n in changed
+        for n in filtered
         if n.rel_path.lower().startswith(f"{prefix}/") or n.category.lower() == prefix
     ]
 
@@ -171,7 +174,11 @@ async def run_obsidian_scan(
     else:
         deleted = []
 
-    changed = _filter_changed_notes(diff.added + diff.modified, folder_filter)
+    changed = _filter_changed_notes(
+        diff.added + diff.modified,
+        folder_filter,
+        profile.excluded_notes,
+    )
 
     if not changed:
         return ObsidianScanReport(
@@ -310,7 +317,11 @@ async def stream_obsidian_scan(
         remaining_paths = set(profile.vault_index.keys()) - set(diff.deleted)
         profile_store.prune_deleted_notes(remaining_paths)
 
-    changed = _filter_changed_notes(diff.added + diff.modified, folder_filter)
+    changed = _filter_changed_notes(
+        diff.added + diff.modified,
+        folder_filter,
+        profile.excluded_notes,
+    )
     total_to_process = len(changed)
 
     if total_to_process == 0:
@@ -342,7 +353,9 @@ async def stream_obsidian_scan(
         taxonomy=taxonomy,
         obsidian=obsidian,
     )
-    runner = AgentRunner(registry, on_trace=on_trace)
+    # stream_obsidian_scan gère déjà les retries 429/503 au niveau du lot avec
+    # événements `scan_progress` dédiés pour l'UI : on désactive le retry interne du runner.
+    runner = AgentRunner(registry, on_trace=on_trace, transient_retry_delays=())
     taxonomy_hint = _format_taxonomy_hint(taxonomy)
 
     for idx, batch in enumerate(batches, start=1):

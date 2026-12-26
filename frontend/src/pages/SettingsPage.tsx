@@ -4,16 +4,23 @@
 
 import { useEffect, useState } from "react";
 import {
+  BookOpen,
   CheckCircle2,
+  ChevronRight,
   Code2,
+  Database,
   FolderCog,
   FolderSearch,
+  GitCommitHorizontal,
   KeyRound,
   Loader2,
   Lock,
+  RotateCcw,
   Save,
+  Search,
   Sparkles,
   Square,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import type { ObsidianScanController } from "../hooks/useObsidianScan";
@@ -22,6 +29,7 @@ import type {
   AgentRouteConfig,
   DevProjectsScanReport,
   HealthResponse,
+  KnowledgeProfile,
   ProviderName,
   SettingsResponse,
 } from "../types/prism";
@@ -55,6 +63,10 @@ export function SettingsPage({
   const [scanningProjects, setScanningProjects] = useState(false);
   const [projectsReport, setProjectsReport] =
     useState<DevProjectsScanReport | null>(null);
+  const [profile, setProfile] = useState<KnowledgeProfile | null>(null);
+  const [notesListOpen, setNotesListOpen] = useState(false);
+  const [projectsListOpen, setProjectsListOpen] = useState(false);
+  const [notesFilter, setNotesFilter] = useState("");
 
   const {
     isScanning: scanningObsidian,
@@ -68,6 +80,14 @@ export function SettingsPage({
 
   const displayedError = errorMsg || scanError;
 
+  const loadProfile = async () => {
+    try {
+      setProfile(await api.getProfile());
+    } catch {
+      // ignore if backend starting
+    }
+  };
+
   const loadSettings = async () => {
     try {
       setSettings(await api.getSettings());
@@ -78,7 +98,14 @@ export function SettingsPage({
 
   useEffect(() => {
     void loadSettings();
+    void loadProfile();
   }, []);
+
+  useEffect(() => {
+    if (scanProgress && (scanProgress.processed_count > 0 || scanProgress.status === "completed")) {
+      void loadProfile();
+    }
+  }, [scanProgress]);
 
   const handleSave = async () => {
     if (!settings) return;
@@ -113,6 +140,8 @@ export function SettingsPage({
     try {
       const report = await api.scanDevProjects();
       setProjectsReport(report);
+      setProjectsListOpen(true);
+      await loadProfile();
       onRefreshGlobal();
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -468,6 +497,38 @@ export function SettingsPage({
             </div>
           </section>
 
+          {/* 1 bis. Inventaire de ce qui a déjà été scanné (Obsidian + Projets Dev) */}
+          {profile && (
+            <IndexedInventorySection
+              profile={profile}
+              notesListOpen={notesListOpen}
+              onToggleNotes={() => setNotesListOpen((o) => !o)}
+              projectsListOpen={projectsListOpen}
+              onToggleProjects={() => setProjectsListOpen((o) => !o)}
+              notesFilter={notesFilter}
+              onChangeNotesFilter={setNotesFilter}
+              onRemoveNote={async (relPath) => {
+                await api.removeIndexedNote(relPath, true);
+                await loadProfile();
+                onRefreshGlobal();
+                setSaveMessage(`Note « ${relPath} » retirée et ajoutée aux exclusions.`);
+              }}
+              onRestoreNote={async (relPath) => {
+                await api.restoreExcludedNote(relPath);
+                await loadProfile();
+                setSaveMessage(`Note « ${relPath} » ré-incluse (reprise au prochain scan).`);
+              }}
+              onRemoveProject={async (pathName) => {
+                await api.removeScannedProject(pathName, true);
+                await Promise.all([loadProfile(), loadSettings()]);
+                onRefreshGlobal();
+                setSaveMessage(
+                  `Projet « ${pathName} » retiré et ajouté dans « Projets Dev exclus ».`
+                );
+              }}
+            />
+          )}
+
           {/* 2. Providers & Ollama */}
           <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
             <h2 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
@@ -680,5 +741,322 @@ export function SettingsPage({
         </div>
       </div>
     </div>
+  );
+}
+
+interface IndexedInventorySectionProps {
+  profile: KnowledgeProfile;
+  notesListOpen: boolean;
+  onToggleNotes: () => void;
+  projectsListOpen: boolean;
+  onToggleProjects: () => void;
+  notesFilter: string;
+  onChangeNotesFilter: (value: string) => void;
+  onRemoveNote: (relPath: string) => Promise<void>;
+  onRestoreNote: (relPath: string) => Promise<void>;
+  onRemoveProject: (pathName: string) => Promise<void>;
+}
+
+function IndexedInventorySection({
+  profile,
+  notesListOpen,
+  onToggleNotes,
+  projectsListOpen,
+  onToggleProjects,
+  notesFilter,
+  onChangeNotesFilter,
+  onRemoveNote,
+  onRestoreNote,
+  onRemoveProject,
+}: IndexedInventorySectionProps) {
+  const [removingKey, setRemovingKey] = useState<string | null>(null);
+  const excludedNotes = profile.excluded_notes ?? [];
+  const indexedNotes = Object.entries(profile.vault_index).sort(([a], [b]) =>
+    a.localeCompare(b)
+  );
+  const scannedProjects = Object.values(profile.dev_projects).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+  const conceptsCount = Object.keys(profile.concepts).length;
+
+  const q = notesFilter.trim().toLowerCase();
+  const filteredNotes = indexedNotes.filter(([path, entry]) => {
+    if (!q) return true;
+    return (
+      path.toLowerCase().includes(q) ||
+      entry.category.toLowerCase().includes(q) ||
+      entry.extracted_concepts.some((c) => c.toLowerCase().includes(q)) ||
+      entry.tags.some((t) => t.toLowerCase().includes(q))
+    );
+  });
+
+  const updatedLabel = (() => {
+    const d = new Date(profile.updated_at);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleString("fr-FR", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  })();
+
+  return (
+    <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+          <Database className="w-4 h-4 text-[var(--accent)]" />
+          Contenu déjà scanné
+        </h2>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+          <span className="rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-2.5 py-0.5 text-[var(--text-secondary)]">
+            {indexedNotes.length} note(s)
+          </span>
+          <span className="rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-2.5 py-0.5 text-[var(--text-secondary)]">
+            {conceptsCount} concept(s)
+          </span>
+          <span className="rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)] px-2.5 py-0.5 text-[var(--text-secondary)]">
+            {scannedProjects.length} projet(s) dev
+          </span>
+          {updatedLabel && <span>· MàJ {updatedLabel}</span>}
+        </div>
+      </div>
+
+      {/* Accordéon 1 : Notes Obsidian indexées */}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] overflow-hidden">
+        <button
+          onClick={onToggleNotes}
+          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors"
+        >
+          <span className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
+            Notes Obsidian indexées ({indexedNotes.length})
+          </span>
+          <ChevronRight
+            className={`w-4 h-4 text-[var(--text-muted)] transition-transform duration-200 ${
+              notesListOpen ? "rotate-90" : "rotate-0"
+            }`}
+          />
+        </button>
+
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+            notesListOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="px-3.5 pb-3.5 pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
+              {indexedNotes.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-2">
+                  Aucune note Obsidian scannée pour l&apos;instant.
+                </p>
+              ) : (
+                <>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={notesFilter}
+                      onChange={(e) => onChangeNotesFilter(e.target.value)}
+                      placeholder="Filtrer par dossier, titre ou concept…"
+                      className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
+                    {filteredNotes.map(([relPath, entry]) => {
+                      const isRemoving = removingKey === `note:${relPath}`;
+                      return (
+                        <div
+                          key={relPath}
+                          className="group rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 flex items-start justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1 flex flex-col gap-1">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-mono text-[var(--text-primary)] truncate">
+                                {relPath}
+                              </span>
+                              <span className="rounded-md bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] shrink-0">
+                                {entry.category}
+                              </span>
+                            </div>
+                            {entry.extracted_concepts.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {entry.extracted_concepts.map((cid) => (
+                                  <span
+                                    key={cid}
+                                    className="rounded-full bg-sky-500/12 border border-sky-500/25 px-2 py-0.2 text-[10px] font-mono text-sky-800 dark:text-sky-300"
+                                  >
+                                    {cid}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-[var(--text-muted)] italic">
+                                Aucun concept extrait
+                              </span>
+                            )}
+                          </div>
+
+                          <button
+                            onClick={async () => {
+                              setRemovingKey(`note:${relPath}`);
+                              try {
+                                await onRemoveNote(relPath);
+                              } finally {
+                                setRemovingKey(null);
+                              }
+                            }}
+                            disabled={isRemoving}
+                            title="Retirer cette note du contexte et l'exclure des futurs scans"
+                            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition shrink-0"
+                          >
+                            {isRemoving ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                    {filteredNotes.length === 0 && (
+                      <p className="text-xs text-[var(--text-muted)] text-center py-3">
+                        Aucune note ne correspond à « {notesFilter} ».
+                      </p>
+                    )}
+                  </div>
+
+                  {excludedNotes.length > 0 && (
+                    <div className="pt-2.5 border-t border-[var(--border-subtle)] space-y-1.5">
+                      <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                        Notes exclues des futurs scans ({excludedNotes.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {excludedNotes.map((relPath) => (
+                          <span
+                            key={relPath}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] font-mono text-[var(--text-secondary)]"
+                          >
+                            <span className="truncate max-w-60">{relPath}</span>
+                            <button
+                              onClick={() => void onRestoreNote(relPath)}
+                              title="Ré-inclure cette note dans les futurs scans"
+                              className="inline-flex items-center gap-0.5 text-[10px] font-sans font-medium text-[var(--accent-text)] hover:underline"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Ré-inclure
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Accordéon 2 : Projets Dev scannés */}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-app)] overflow-hidden">
+        <button
+          onClick={onToggleProjects}
+          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors"
+        >
+          <span className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <Code2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+            Projets Dev scannés ({scannedProjects.length})
+          </span>
+          <ChevronRight
+            className={`w-4 h-4 text-[var(--text-muted)] transition-transform duration-200 ${
+              projectsListOpen ? "rotate-90" : "rotate-0"
+            }`}
+          />
+        </button>
+
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+            projectsListOpen
+              ? "grid-rows-[1fr] opacity-100"
+              : "grid-rows-[0fr] opacity-0"
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="px-3.5 pb-3.5 pt-2 border-t border-[var(--border-subtle)]">
+              {scannedProjects.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)] py-2">
+                  Aucun projet Dev scanné pour l&apos;instant. Clique sur « Scanner Projets
+                  Dev » ci-dessus.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-80 overflow-y-auto pr-1">
+                  {scannedProjects.map((proj) => {
+                    const isRemoving = removingKey === `proj:${proj.path_name}`;
+                    return (
+                      <div
+                        key={proj.path_name}
+                        className="group rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
+                            {proj.name}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] text-[var(--text-muted)]">
+                              {proj.dependencies.length} dép.
+                            </span>
+                            <button
+                              onClick={async () => {
+                                setRemovingKey(`proj:${proj.path_name}`);
+                                try {
+                                  await onRemoveProject(proj.path_name);
+                                } finally {
+                                  setRemovingKey(null);
+                                }
+                              }}
+                              disabled={isRemoving}
+                              title="Retirer ce projet du contexte et l'ajouter aux exclusions"
+                              className="p-1 rounded-md text-[var(--text-muted)] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 focus:opacity-100 transition"
+                            >
+                              {isRemoving ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {proj.stack.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {proj.stack.map((tech) => (
+                              <span
+                                key={tech}
+                                className="rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)] px-2 py-0.2 text-[10px] font-medium text-[var(--accent-text)]"
+                              >
+                                {tech}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {proj.recent_commits.length > 0 && (
+                          <div className="text-[10px] font-mono text-[var(--text-muted)] flex items-center gap-1 truncate">
+                            <GitCommitHorizontal className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{proj.recent_commits[0]}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }

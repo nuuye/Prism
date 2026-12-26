@@ -43,6 +43,24 @@ export const api = {
 
   getProfile: () => requestJson<KnowledgeProfile>("/api/profile"),
 
+  removeIndexedNote: (relPath: string, exclude = true) =>
+    requestJson<{ rel_path: string; excluded: boolean; removed_note: number; removed_concepts: number }>(
+      `/api/profile/notes?rel_path=${encodeURIComponent(relPath)}&exclude=${exclude}`,
+      { method: "DELETE" }
+    ),
+
+  restoreExcludedNote: (relPath: string) =>
+    requestJson<{ rel_path: string; restored: boolean }>(
+      `/api/profile/notes/restore?rel_path=${encodeURIComponent(relPath)}`,
+      { method: "POST" }
+    ),
+
+  removeScannedProject: (pathName: string, exclude = true) =>
+    requestJson<{ path_name: string; removed: boolean; excluded: boolean }>(
+      `/api/profile/projects/${encodeURIComponent(pathName)}?exclude=${exclude}`,
+      { method: "DELETE" }
+    ),
+
   getSettings: () => requestJson<SettingsResponse>("/api/settings"),
 
   updateSettings: (payload: SettingsUpdatePayload) =>
@@ -90,6 +108,10 @@ export const api = {
         role: "user" | "assistant";
         content: string;
         created_at: string;
+        attachments?: Array<{
+          type: "diagram";
+          diagram: import("../types/prism").DiagramSpec;
+        }>;
       }>;
     }>(`/api/conversations/${encodeURIComponent(conversationId)}/messages`),
 

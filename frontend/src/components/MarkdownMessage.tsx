@@ -1,8 +1,46 @@
+import { Children, cloneElement, Fragment, isValidElement, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 interface MarkdownMessageProps {
   content: string;
+}
+
+const BR_TAG_RE = /<br\s*\/?>/gi;
+
+/** Convertit proprement les balises `<br>` écrites par les LLMs (souvent dans les tableaux) en vrais sauts de ligne React sans activer de HTML brut. */
+function renderWithLineBreaks(node: ReactNode): ReactNode {
+  return Children.map(node, (child, idx) => {
+    if (typeof child === "string") {
+      if (!BR_TAG_RE.test(child)) {
+        BR_TAG_RE.lastIndex = 0;
+        return child;
+      }
+      BR_TAG_RE.lastIndex = 0;
+      const parts = child.split(BR_TAG_RE);
+      return (
+        <Fragment key={idx}>
+          {parts.map((part, partIdx) => (
+            <Fragment key={partIdx}>
+              {partIdx > 0 && <br />}
+              {part}
+            </Fragment>
+          ))}
+        </Fragment>
+      );
+    }
+    if (isValidElement<{ children?: ReactNode }>(child)) {
+      if (child.type === "code" || child.type === "pre") {
+        return child;
+      }
+      if (child.props.children !== undefined) {
+        return cloneElement(child, {
+          children: renderWithLineBreaks(child.props.children),
+        });
+      }
+    }
+    return child;
+  });
 }
 
 export function MarkdownMessage({ content }: MarkdownMessageProps) {
@@ -26,14 +64,18 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
               {children}
             </h3>
           ),
-          p: ({ children }) => <p className="leading-relaxed">{children}</p>,
+          p: ({ children }) => (
+            <p className="leading-relaxed">{renderWithLineBreaks(children)}</p>
+          ),
           ul: ({ children }) => (
             <ul className="list-disc pl-5 space-y-1">{children}</ul>
           ),
           ol: ({ children }) => (
             <ol className="list-decimal pl-5 space-y-1">{children}</ol>
           ),
-          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+          li: ({ children }) => (
+            <li className="leading-relaxed">{renderWithLineBreaks(children)}</li>
+          ),
           a: ({ href, children }) => (
             <a
               href={href}
@@ -46,7 +88,7 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
           ),
           blockquote: ({ children }) => (
             <blockquote className="border-l-2 border-[var(--accent)] pl-3 py-0.5 text-[var(--text-secondary)] italic bg-[var(--bg-subtle)] rounded-r">
-              {children}
+              {renderWithLineBreaks(children)}
             </blockquote>
           ),
           code: ({ className, children, ...props }) => {
@@ -82,12 +124,12 @@ export function MarkdownMessage({ content }: MarkdownMessageProps) {
           ),
           th: ({ children }) => (
             <th className="border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-left font-medium text-[var(--text-primary)]">
-              {children}
+              {renderWithLineBreaks(children)}
             </th>
           ),
           td: ({ children }) => (
-            <td className="border border-[var(--border-subtle)] px-2.5 py-1.5 text-[var(--text-secondary)]">
-              {children}
+            <td className="border border-[var(--border-subtle)] px-2.5 py-1.5 text-[var(--text-secondary)] align-top">
+              {renderWithLineBreaks(children)}
             </td>
           ),
         }}

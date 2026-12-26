@@ -3,6 +3,7 @@
 from app.core.events import (
     AgentEvent,
     AgentRunTrace,
+    DiagramEvent,
     DoneEvent,
     ErrorEvent,
     LLMChunk,
@@ -37,6 +38,7 @@ __all__ = [
     "AgentRunTrace",
     "AgentRunner",
     "AgentSpec",
+    "DiagramEvent",
     "DoneEvent",
     "ErrorEvent",
     "GeminiProvider",

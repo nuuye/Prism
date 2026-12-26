@@ -7,10 +7,12 @@ seul le Mentor peut appeler `draft_obsidian_note`).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.connectors.dev_projects import DevProjectsScanner
 from app.connectors.obsidian import ObsidianConnector
 from app.core.tools_registry import ToolRegistry
 from app.memory.profile_store import ProfileStore, compute_effective_status
@@ -58,6 +60,7 @@ def register_obsidian_and_profile_tools(
     profile_store: ProfileStore,
     taxonomy: Taxonomy,
     obsidian: ObsidianConnector | None = None,
+    dev_scanner: DevProjectsScanner | None = None,
 ) -> None:
     """Enregistre tous les outils liés au profil, à la roadmap, aux projets dev et à Obsidian."""
 
@@ -66,23 +69,82 @@ def register_obsidian_and_profile_tools(
     # ------------------------------------------------------------------
 
     @registry.tool(name="get_knowledge_profile")
-    def get_knowledge_profile(category: str | None = None) -> dict[str, Any]:
-        """Retourne le profil de connaissances actuel (concepts, statuts, scores, lacunes)."""
+    def get_knowledge_profile(
+        category: str | None = None,
+        query: str | None = None,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Retourne une vue compacte et filtrable du profil de connaissances.
+
+        - Sans filtre : retourne les compteurs par catégorie + les concepts IA / testés.
+        - Avec `category` ou `query` : retourne jusqu'à `limit` concepts détaillés correspondants.
+        """
         profile = profile_store.load()
-        concepts_out: dict[str, Any] = {}
+        taxonomy_ids = {node.id for node in taxonomy.concepts}
+        max_items = max(1, min(limit, 40))
+
+        categories_counts: dict[str, int] = {}
+        for concept in profile.concepts.values():
+            cat_key = concept.category.lower()
+            categories_counts[cat_key] = categories_counts.get(cat_key, 0) + 1
+
+        q_terms = [t.lower() for t in re.findall(r"[A-Za-zÀ-ÿ0-9_-]{2,}", query or "")]
+        cat_lower = (category or "").strip().lower()
+
+        matched: list[tuple[int, str, dict[str, Any]]] = []
         for cid, concept in profile.concepts.items():
-            if category and concept.category.lower() != category.lower():
+            if cat_lower and concept.category.lower() != cat_lower:
                 continue
+            hit_score = 0
+            if q_terms:
+                haystack = " ".join(
+                    [
+                        cid,
+                        concept.label,
+                        concept.category,
+                        *concept.obsidian_sources,
+                        *concept.key_takeaways,
+                    ]
+                ).lower()
+                hit_score = sum(1 for term in q_terms if term in haystack)
+                if hit_score == 0:
+                    continue
+            elif not cat_lower:
+                # Sans filtre explicite : privilégier les concepts IA et ceux déjà testés
+                if cid not in taxonomy_ids and concept.test_count == 0:
+                    continue
+
             data = concept.model_dump()
             data["status"] = compute_effective_status(concept)
-            concepts_out[cid] = data
+            data["key_takeaways"] = data["key_takeaways"][:4]
+            matched.append((hit_score, cid, data))
+
+        matched.sort(
+            key=lambda item: (
+                -item[0],
+                0 if item[1] in taxonomy_ids else 1,
+                -int(item[2].get("test_count", 0)),
+                item[1],
+            )
+        )
+        capped = {cid: data for _score, cid, data in matched[:max_items]}
 
         return {
             "updated_at": profile.updated_at,
             "indexed_notes_count": len(profile.vault_index),
             "dev_projects_count": len(profile.dev_projects),
-            "concepts_count": len(concepts_out),
-            "concepts": concepts_out,
+            "total_concepts_count": len(profile.concepts),
+            "categories_summary": dict(
+                sorted(categories_counts.items(), key=lambda kv: -kv[1])
+            ),
+            "returned_concepts_count": len(capped),
+            "concepts": capped,
+            "hint": (
+                "Utilise `category` ou `query` pour inspecter d'autres domaines précis "
+                "sans charger les 160+ concepts d'un coup."
+                if not (cat_lower or q_terms)
+                else ""
+            ),
         }
 
     @registry.tool(name="get_roadmap_gaps")
@@ -106,21 +168,66 @@ def register_obsidian_and_profile_tools(
     def get_dev_projects(query: str | None = None) -> dict[str, Any]:
         """Liste les projets de code locaux scannés (stack, dépendances, README, derniers commits)."""
         profile = profile_store.load()
-        projects = list(profile.dev_projects.values())
-        if query and query.strip():
-            q = query.strip().lower()
-            projects = [
-                p
-                for p in projects
-                if q in p.name.lower()
-                or any(q in s.lower() for s in p.stack)
-                or any(q in d.lower() for d in p.dependencies)
-                or q in p.readme_excerpt.lower()
-            ]
+        all_projects = list(profile.dev_projects.values())
+        available_names = sorted(p.name for p in all_projects)
+
+        terms = [t.lower() for t in re.findall(r"[A-Za-zÀ-ÿ0-9_-]{2,}", query or "")]
+        q_clean = (query or "").strip().lower()
+        exact_matches = [
+            p
+            for p in all_projects
+            if q_clean and (p.name.lower() == q_clean or p.path_name.lower() == q_clean)
+        ]
+        if exact_matches:
+            projects = exact_matches
+        elif terms:
+            scored: list[tuple[int, Any]] = []
+            for p in all_projects:
+                name_l = p.name.lower()
+                body_l = " ".join(
+                    [*p.stack, *p.dependencies, p.readme_excerpt, *p.top_level_entries, *p.recent_commits]
+                ).lower()
+                score = 0
+                for term in terms:
+                    if term in name_l:
+                        score += 5
+                    if term in body_l:
+                        score += 1
+                if score > 0:
+                    scored.append((score, p))
+            scored.sort(key=lambda item: (-item[0], item[1].name.lower()))
+            projects = [p for _s, p in scored]
+        else:
+            projects = all_projects
+
         return {
             "count": len(projects),
+            "available_projects": available_names,
             "projects": [p.model_dump() for p in projects],
         }
+
+    @registry.tool(name="read_dev_project_doc")
+    def read_dev_project_doc(
+        project_name: str,
+        rel_path: str | None = None,
+        section_query: str | None = None,
+        max_chars: int = 8000,
+    ) -> dict[str, Any]:
+        """Lit la documentation Markdown (README.md, plan.md, etc.) d'un projet local précis.
+
+        Utilise `section_query` (ex: 'harness', 'architecture') pour cibler directement les
+        sections pertinentes d'un long document. Lecture seule, fichiers `.md` uniquement.
+        """
+        if dev_scanner is None:
+            raise RuntimeError(
+                "Dossier projets dev non configuré : renseignez DEV_PROJECTS_PATH."
+            )
+        return dev_scanner.read_project_doc(
+            project_name,
+            rel_path=rel_path,
+            section_query=section_query,
+            max_chars=max_chars,
+        )
 
     @registry.tool(
         name="upsert_concept_profile",

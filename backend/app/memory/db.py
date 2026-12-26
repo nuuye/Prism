@@ -35,6 +35,7 @@ class StoredMessage(BaseModel):
     role: str
     content: str
     created_at: str
+    attachments: list[dict[str, Any]] = Field(default_factory=list)
 
 
 SCHEMA_SQL = """
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS messages (
     role TEXT NOT NULL,
     content TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    attachments_json TEXT NOT NULL DEFAULT '[]',
     FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
 
@@ -99,6 +101,15 @@ class Database:
     def init_schema(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Migration douce si la base existait déjà sans `attachments_json`
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(messages)").fetchall()
+            }
+            if "attachments_json" not in cols:
+                conn.execute(
+                    "ALTER TABLE messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'"
+                )
 
     # ------------------------------------------------------------------
     # Conversations & Messages
@@ -189,15 +200,24 @@ class Database:
             cur = conn.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
             return cur.rowcount > 0
 
-    def append_message(self, conversation_id: str, role: str, content: str) -> StoredMessage:
+    def append_message(
+        self,
+        conversation_id: str,
+        role: str,
+        content: str,
+        *,
+        attachments: list[dict[str, Any]] | None = None,
+    ) -> StoredMessage:
         now = utc_now_iso()
+        att_list = attachments or []
+        att_json = json.dumps(att_list, ensure_ascii=False)
         with self._connect() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO messages (conversation_id, role, content, created_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO messages (conversation_id, role, content, created_at, attachments_json)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (conversation_id, role, content, now),
+                (conversation_id, role, content, now, att_json),
             )
             conn.execute(
                 "UPDATE conversations SET updated_at = ? WHERE id = ?",
@@ -210,13 +230,14 @@ class Database:
             role=role,
             content=content,
             created_at=now,
+            attachments=att_list,
         )
 
     def get_messages(self, conversation_id: str, *, limit: int = 50) -> list[StoredMessage]:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, conversation_id, role, content, created_at
+                SELECT id, conversation_id, role, content, created_at, attachments_json
                 FROM messages
                 WHERE conversation_id = ?
                 ORDER BY id ASC
@@ -224,7 +245,20 @@ class Database:
                 """,
                 (conversation_id, limit),
             ).fetchall()
-        return [StoredMessage(**dict(r)) for r in rows]
+        out: list[StoredMessage] = []
+        for r in rows:
+            raw_att = json.loads(r["attachments_json"] or "[]")
+            out.append(
+                StoredMessage(
+                    id=int(r["id"]),
+                    conversation_id=r["conversation_id"],
+                    role=r["role"],
+                    content=r["content"],
+                    created_at=r["created_at"],
+                    attachments=raw_att if isinstance(raw_att, list) else [],
+                )
+            )
+        return out
 
     def get_recent_llm_history(
         self,

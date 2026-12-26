@@ -54,6 +54,9 @@ export function useAgentStream({
           role: m.role,
           content: m.content,
           created_at: m.created_at,
+          diagrams: (m.attachments ?? [])
+            .filter((a) => a.type === "diagram" && a.diagram)
+            .map((a) => a.diagram),
         }))
       );
     },
@@ -165,6 +168,15 @@ export function useAgentStream({
                 break;
               }
               case "tool_call": {
+                // Si le modèle a écrit du texte de réflexion avant d'appeler un outil,
+                // on l'envoie dans l'Inspector et on garde la bulle de réponse propre.
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsgId && m.content
+                      ? { ...m, content: "" }
+                      : m
+                  )
+                );
                 pushInspector((cur) => ({
                   ...cur,
                   steps: Math.max(cur.steps, event.step),
@@ -198,6 +210,19 @@ export function useAgentStream({
                 }));
                 break;
               }
+              case "diagram": {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === assistantMsgId
+                      ? {
+                          ...m,
+                          diagrams: [...(m.diagrams ?? []), event.diagram],
+                        }
+                      : m
+                  )
+                );
+                break;
+              }
               case "error": {
                 if (liveRun) {
                   pushInspector((cur) => ({
@@ -228,7 +253,7 @@ export function useAgentStream({
                     m.id === assistantMsgId
                       ? {
                           ...m,
-                          content: m.content || event.final_text,
+                          content: event.final_text || m.content,
                           streaming: false,
                         }
                       : m

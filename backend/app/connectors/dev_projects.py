@@ -159,6 +159,123 @@ class DevProjectsScanner:
             last_scanned_at=utc_now_iso(),
         )
 
+    def read_project_doc(
+        self,
+        project_name: str,
+        *,
+        rel_path: str | None = None,
+        section_query: str | None = None,
+        max_chars: int = 8000,
+    ) -> dict[str, object]:
+        """Lit en lecture seule un fichier Markdown de documentation d'un projet local.
+
+        Sécurité stricte :
+        - Projet obligatoirement non exclu et contenu sous `projects_root`.
+        - Uniquement des fichiers `.md` (jamais de `.env`, clés, configs ou code sensible).
+        - Si `section_query` est fourni, extrait en priorité les sections Markdown correspondantes.
+        """
+        clean_project = project_name.strip()
+        if not clean_project or "/" in clean_project or "\\" in clean_project:
+            raise ValueError(f"Nom de projet invalide : '{project_name}'.")
+
+        # Résolution tolérante à la casse parmi les dossiers autorisés
+        project_dir: Path | None = None
+        for entry in self.projects_root.iterdir():
+            if not entry.is_dir() or self._is_excluded_project(entry.name):
+                continue
+            if entry.name.lower() == clean_project.lower():
+                resolved = entry.resolve()
+                if resolved.is_relative_to(self.projects_root):
+                    project_dir = resolved
+                break
+        if project_dir is None:
+            raise FileNotFoundError(f"Projet local introuvable ou exclu : '{project_name}'.")
+
+        target: Path | None = None
+        if rel_path and rel_path.strip():
+            candidate = (project_dir / rel_path.strip()).resolve()
+            if not candidate.is_relative_to(project_dir):
+                raise PermissionError("Chemin hors du dossier du projet refusé.")
+            if candidate.suffix.lower() != ".md":
+                raise PermissionError("Seuls les fichiers Markdown (.md) peuvent être lus.")
+            if _looks_sensitive(candidate.name):
+                raise PermissionError("Fichier sensible refusé.")
+            if not candidate.is_file():
+                raise FileNotFoundError(
+                    f"Documentation '{rel_path}' introuvable dans le projet '{project_dir.name}'."
+                )
+            target = candidate
+        else:
+            files_by_lower = {
+                p.name.lower(): p
+                for p in project_dir.iterdir()
+                if p.is_file() and p.suffix.lower() == ".md" and not _looks_sensitive(p.name)
+            }
+            for default_name in ("readme.md", "plan.md"):
+                cand = files_by_lower.get(default_name)
+                if cand is not None:
+                    resolved_cand = cand.resolve()
+                    if resolved_cand.is_relative_to(project_dir):
+                        target = resolved_cand
+                        break
+
+        if target is None:
+            available_md = sorted(
+                p.name
+                for p in project_dir.iterdir()
+                if p.is_file() and p.suffix.lower() == ".md" and not _looks_sensitive(p.name)
+            )
+            return {
+                "project": project_dir.name,
+                "found": False,
+                "available_docs": available_md,
+                "content": "",
+            }
+
+        raw = target.read_text(encoding="utf-8", errors="replace").strip()
+        headings = [
+            m.group(2).strip()
+            for m in re.finditer(r"^(#{1,4})\s+(.+?)\s*$", raw, re.MULTILINE)
+        ]
+
+        limit = max(1000, min(max_chars, 16000))
+        content = raw
+        if section_query and section_query.strip():
+            q_terms = [
+                t.lower() for t in re.findall(r"[A-Za-zÀ-ÿ0-9_-]{2,}", section_query)
+            ]
+            # Découper par titres de niveau 1-3 et sélectionner les sections qui matchent
+            sections = re.split(r"(?m)(?=^#{1,3}\s+)", raw)
+            matched_sections: list[tuple[int, str]] = []
+            for sec in sections:
+                sec_l = sec.lower()
+                hits = sum(1 for t in q_terms if t in sec_l)
+                if hits > 0:
+                    matched_sections.append((hits, sec.strip()))
+            if matched_sections:
+                matched_sections.sort(key=lambda item: -item[0])
+                selected_parts: list[str] = []
+                total_len = 0
+                for _hits, sec_text in matched_sections:
+                    if total_len + len(sec_text) > limit and selected_parts:
+                        break
+                    selected_parts.append(sec_text)
+                    total_len += len(sec_text)
+                content = "\n\n---\n\n".join(selected_parts)
+
+        truncated = len(content) > limit
+        if truncated:
+            content = content[:limit] + "\n\n[... documentation tronquée ...]"
+
+        return {
+            "project": project_dir.name,
+            "found": True,
+            "doc_path": target.relative_to(project_dir).as_posix(),
+            "headings": headings[:40],
+            "truncated": truncated,
+            "content": content,
+        }
+
 
 def _add_unique(target: list[str], value: str) -> None:
     clean = value.strip()
